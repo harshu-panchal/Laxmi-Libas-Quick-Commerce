@@ -133,6 +133,15 @@ const buildSearchCondition = async (searchStr: string) => {
     searchOrConditions.push({ subCategoryId: { $in: matchedCatIds } });
   }
 
+  // Match hyphen/space variations (e.g. "tshirt" -> "T-Shirt", "halfshirt" -> "HALF SHIRT")
+  const compact = trimmed.replace(/[-\s]+/g, '');
+  if (compact.length >= 3 && compact.length <= 20) {
+    const flexRegex = new RegExp(compact.split('').map(c => escapeRegex(c)).join('[-\\s]*'), 'i');
+    searchOrConditions.push({ productName: { $regex: flexRegex } });
+    searchOrConditions.push({ brandName: { $regex: flexRegex } });
+    searchOrConditions.push({ tags: { $regex: flexRegex } });
+  }
+
   // If multiple words, also match where all words appear
   if (words.length > 1) {
     const wordAndCondition = {
@@ -181,6 +190,12 @@ const rankProductsByRelevance = (products: any[], searchStr: string) => {
     const exactNameA = nameA === query ? 1000 : 0;
     const exactNameB = nameB === query ? 1000 : 0;
     if (exactNameA !== exactNameB) return exactNameB - exactNameA;
+
+    // 1b. Hyphen/space-normalized exact match on Product Name (Score: 950)
+    const compactQuery = query.replace(/[-\s]+/g, '');
+    const compactExactA = nameA.replace(/[-\s]+/g, '') === compactQuery ? 950 : 0;
+    const compactExactB = nameB.replace(/[-\s]+/g, '') === compactQuery ? 950 : 0;
+    if (compactExactA !== compactExactB) return compactExactB - compactExactA;
 
     // 2. Exact match on SKU or Barcode (Score: 900)
     const exactCodeA = (skuA === query || barcodeA === query) ? 900 : 0;
@@ -240,6 +255,9 @@ export const getProducts = async (req: Request, res: Response) => {
 
     const limitNum = Number(limit);
     const skip = (Number(page) - 1) * limitNum;
+    const isSearching = Boolean(search && String(search).trim());
+    const fetchLimit = isSearching ? Math.max(limitNum * 4, 100) : limitNum;
+    const fetchSkip = isSearching ? 0 : skip;
     
     // Support both 'lat'/'lng' and 'latitude'/'longitude'
     const userLat = (latitude || lat) ? Number(latitude || lat) : null;
@@ -407,8 +425,8 @@ export const getProducts = async (req: Request, res: Response) => {
           .populate('seller', 'storeName location serviceRadiusKm city')
           .populate('sellerId', 'storeName location serviceRadiusKm city')
           .sort(sort)
-          .limit(limitNum)
-          .skip(skip)
+          .limit(fetchLimit)
+          .skip(fetchSkip)
           .lean();
       }
     } else if (userCityParam) {
@@ -431,8 +449,8 @@ export const getProducts = async (req: Request, res: Response) => {
         .populate('seller', 'storeName location serviceRadiusKm city')
         .populate('sellerId', 'storeName location serviceRadiusKm city')
         .sort(sort)
-        .limit(limitNum)
-        .skip(skip)
+        .limit(fetchLimit)
+        .skip(fetchSkip)
         .lean();
     }
 
@@ -464,8 +482,8 @@ export const getProducts = async (req: Request, res: Response) => {
       .populate('seller', 'storeName location serviceRadiusKm city')
       .populate('sellerId', 'storeName location serviceRadiusKm city')
       .sort(sort)
-      .limit(limitNum)
-      .skip(skip)
+      .limit(fetchLimit)
+      .skip(fetchSkip)
       .lean();
 
     // ── If no location and no pincode given, fall back to all active products ───────
@@ -479,8 +497,8 @@ export const getProducts = async (req: Request, res: Response) => {
         .populate('seller', 'storeName location serviceRadiusKm city')
         .populate('sellerId', 'storeName location serviceRadiusKm city')
         .sort(sort)
-        .limit(limitNum)
-        .skip(skip)
+        .limit(fetchLimit)
+        .skip(fetchSkip)
         .lean();
     }
 
@@ -497,8 +515,8 @@ export const getProducts = async (req: Request, res: Response) => {
         .populate('seller', 'storeName location serviceRadiusKm city')
         .populate('sellerId', 'storeName location serviceRadiusKm city')
         .sort(sort)
-        .limit(limitNum)
-        .skip(skip)
+        .limit(fetchLimit)
+        .skip(fetchSkip)
         .lean();
       allRaw.push(...searchFallback);
     }
@@ -600,8 +618,9 @@ export const getProducts = async (req: Request, res: Response) => {
     // Manually populate subcategories to support both Category & SubCategory models
     let populatedHybridProducts = await populateProductsSubcategory(hybridProducts);
 
-    if (search && String(search).trim()) {
-      populatedHybridProducts = rankProductsByRelevance(populatedHybridProducts, String(search).trim());
+    if (isSearching) {
+      populatedHybridProducts = rankProductsByRelevance(populatedHybridProducts, String(search).trim())
+        .slice(skip, skip + limitNum);
     }
 
     return res.status(200).json({ success: true, data: populatedHybridProducts });
@@ -848,6 +867,9 @@ export const getQuickProducts = async (req: Request, res: Response) => {
 
     const limitNum = Number(limit);
     const skip = (Number(page) - 1) * limitNum;
+    const isSearching = Boolean(search && String(search).trim());
+    const fetchLimit = isSearching ? Math.max(limitNum * 4, 100) : limitNum;
+    const fetchSkip = isSearching ? 0 : skip;
 
     // Base query for active approved products (strictly quick products inside Quick module)
     const query: any = { 
@@ -1057,8 +1079,8 @@ export const getQuickProducts = async (req: Request, res: Response) => {
         .populate('seller', 'storeName location city status')
         .populate('sellerId', 'storeName location city status')
         .sort(sort)
-        .skip(skip)
-        .limit(limitNum)
+        .skip(fetchSkip)
+        .limit(fetchLimit)
         .lean(),
       Product.countDocuments(query)
     ]);
@@ -1075,8 +1097,8 @@ export const getQuickProducts = async (req: Request, res: Response) => {
         .populate('seller', 'storeName location city status')
         .populate('sellerId', 'storeName location city status')
         .sort(sort)
-        .skip(skip)
-        .limit(limitNum)
+        .skip(fetchSkip)
+        .limit(fetchLimit)
         .lean();
       products = fallbackProducts;
       total = fallbackProducts.length;
@@ -1140,8 +1162,9 @@ export const getQuickProducts = async (req: Request, res: Response) => {
     // Manually populate subcategories to support both Category & SubCategory models
     let populatedFormattedProducts = await populateProductsSubcategory(formattedProducts);
 
-    if (search && String(search).trim()) {
-      populatedFormattedProducts = rankProductsByRelevance(populatedFormattedProducts, String(search).trim());
+    if (isSearching) {
+      populatedFormattedProducts = rankProductsByRelevance(populatedFormattedProducts, String(search).trim())
+        .slice(skip, skip + limitNum);
     }
 
     return res.status(200).json({
