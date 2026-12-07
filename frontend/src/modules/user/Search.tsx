@@ -29,34 +29,40 @@ export default function Search() {
   
   // Local input state for smooth typing & debouncing
   const [searchTerm, setSearchTerm] = useState(searchQuery);
+  const lastUrlQueryRef = useRef(searchQuery);
   const [searchResults, setSearchResults] = useState<Product[]>([]);
   const [trendingItems, setTrendingItems] = useState<any[]>([]);
   const [cookingIdeas, setCookingIdeas] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [contentLoading, setContentLoading] = useState(true);
 
-  // Sync searchTerm when URL search param 'q' changes externally
+  // Sync searchTerm ONLY when URL search param 'q' changes externally (e.g. back/forward navigation)
   useEffect(() => {
-    setSearchTerm(searchQuery);
+    if (searchQuery !== lastUrlQueryRef.current) {
+      lastUrlQueryRef.current = searchQuery;
+      setSearchTerm(searchQuery);
+    }
   }, [searchQuery]);
 
-  // Debounced URL sync (280ms) to prevent excessive requests while typing
+  // Debounced URL sync (250ms) without overwriting active user input
   useEffect(() => {
     const handler = setTimeout(() => {
       const trimmed = searchTerm.trim();
-      if (trimmed !== searchQuery.trim()) {
-        const newParams = new URLSearchParams(searchParams);
+      if (trimmed !== lastUrlQueryRef.current.trim()) {
+        lastUrlQueryRef.current = trimmed;
+        const newParams = new URLSearchParams(window.location.search);
         if (trimmed) {
           newParams.set('q', trimmed);
         } else {
           newParams.delete('q');
         }
-        navigate(`${window.location.pathname}?${newParams.toString()}`, { replace: true });
+        const qs = newParams.toString();
+        navigate(qs ? `${window.location.pathname}?${qs}` : window.location.pathname, { replace: true });
       }
-    }, 280);
+    }, 250);
 
     return () => clearTimeout(handler);
-  }, [searchTerm, searchQuery, searchParams, navigate]);
+  }, [searchTerm, navigate]);
 
   // Request ID ref to prevent out-of-order race conditions
   const requestIdRef = useRef(0);
@@ -136,27 +142,32 @@ export default function Search() {
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = searchTerm.trim();
-    const newParams = new URLSearchParams(searchParams);
+    lastUrlQueryRef.current = trimmed;
+    const newParams = new URLSearchParams(window.location.search);
     if (trimmed) {
       newParams.set('q', trimmed);
     } else {
       newParams.delete('q');
     }
-    navigate(`${window.location.pathname}?${newParams.toString()}`, { replace: true });
+    const qs = newParams.toString();
+    navigate(qs ? `${window.location.pathname}?${qs}` : window.location.pathname, { replace: true });
   };
 
   const handleSelectTag = (tag: string) => {
+    lastUrlQueryRef.current = tag;
     setSearchTerm(tag);
-    const newParams = new URLSearchParams(searchParams);
+    const newParams = new URLSearchParams(window.location.search);
     newParams.set('q', tag);
     navigate(`${window.location.pathname}?${newParams.toString()}`, { replace: true });
   };
 
   const handleClear = () => {
+    lastUrlQueryRef.current = '';
     setSearchTerm('');
-    const newParams = new URLSearchParams(searchParams);
+    const newParams = new URLSearchParams(window.location.search);
     newParams.delete('q');
-    navigate(`${window.location.pathname}?${newParams.toString()}`, { replace: true });
+    const qs = newParams.toString();
+    navigate(qs ? `${window.location.pathname}?${qs}` : window.location.pathname, { replace: true });
   };
 
   return (

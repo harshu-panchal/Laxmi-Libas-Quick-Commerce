@@ -65,7 +65,7 @@ const MinutesStore = () => {
                 activeStore="quick" 
                 hideTopContent={false}
                 hideLocationBar={true}
-                hideSearchBar={true}
+                hideSearchBar={false}
                 hideCategoryTabs={false}
                 headerCategories={allCategories}
                 activeTab={activeTab}
